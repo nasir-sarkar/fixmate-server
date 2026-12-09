@@ -754,3 +754,97 @@ app.get('/api/admin/payments', verifyToken, verifyAdmin, async (req, res) => {
     const totalRevenue = result.reduce((sum, payment) => sum + payment.amount, 0);
     res.send({ payments: result, totalRevenue });
 });
+
+app.get('/api/stats/customer', verifyToken, verifyCustomer, async (req, res) => {
+    const query = { customerEmail: req.user.email };
+    const byStatus = await countByStatus(query);
+    const spent = await payments.aggregate([
+        { $match: { customerEmail: req.user.email } },
+        { $group: { _id: null, total: { $sum: '$amount' } } },
+    ]).toArray();
+    const totalRequests = Object.values(byStatus).reduce((sum, count) => sum + count, 0);
+    res.send({
+        totalRequests,
+        activeJobs: byStatus.requested + byStatus.accepted + byStatus['in-progress'],
+        completedJobs: byStatus.completed,
+        totalSpent: spent[0]?.total || 0,
+        byStatus,
+    });
+});
+
+app.get('/api/stats/technician', verifyToken, verifyTechnician, async (req, res) => {
+    const email = req.user.email;
+    const byStatus = await countByStatus({ technicianEmail: email });
+    const totalServices = await services.countDocuments({ technicianEmail: email });
+    const approvedServices = await services.countDocuments({ technicianEmail: email, approvalStatus: 'approved' });
+    const earned = await payments.aggregate([
+        { $match: { technicianEmail: email } },
+        { $group: { _id: null, total: { $sum: '$amount' } } },
+    ]).toArray();
+    const byCategory = await services.aggregate([
+        { $match: { technicianEmail: email } },
+        { $group: { _id: '$category', count: { $sum: 1 } } },
+        { $sort: { count: -1 } },
+    ]).toArray();
+    res.send({
+        totalServices,
+        approvedServices,
+        pendingRequests: byStatus.requested,
+        totalEarnings: earned[0]?.total || 0,
+        byStatus,
+        byCategory: byCategory.map((row) => ({ label: row._id, value: row.count })),
+    });
+});
+
+app.get('/api/stats/admin', verifyToken, verifyAdmin, async (req, res) => {
+    const totalUsers = await users.countDocuments({});
+    const totalTechnicians = await users.countDocuments({ role: 'technician' });
+    const totalCustomers = await users.countDocuments({ role: 'customer' });
+    const totalAdmins = await users.countDocuments({ role: 'admin' });
+    const pendingServices = await services.countDocuments({ approvalStatus: 'pending' });
+    const byStatus = await countByStatus({});
+    const revenue = await payments.aggregate([
+        { $group: { _id: null, total: { $sum: '$amount' } } },
+    ]).toArray();
+
+    const sixMonthsAgo = new Date();
+    sixMonthsAgo.setMonth(sixMonthsAgo.getMonth() - 5);
+    sixMonthsAgo.setDate(1);
+    sixMonthsAgo.setHours(0, 0, 0, 0);
+    const monthly = await payments.aggregate([
+        { $match: { paidAt: { $gte: sixMonthsAgo } } },
+        {
+            $group: {
+                _id: { year: { $year: '$paidAt' }, month: { $month: '$paidAt' } },
+                total: { $sum: '$amount' },
+            },
+        },
+    ]).toArray();
+
+    const revenueByMonth = [];
+    for (let offset = 0; offset < 6; offset++) {
+        const date = new Date(sixMonthsAgo);
+        date.setMonth(sixMonthsAgo.getMonth() + offset);
+        const match = monthly.find(
+            (row) => row._id.year === date.getFullYear() && row._id.month === date.getMonth() + 1
+        );
+        revenueByMonth.push({
+            label: date.toLocaleString('en-US', { month: 'short' }),
+            value: match ? match.total : 0,
+        });
+    }
+
+    res.send({
+        totalUsers,
+        totalTechnicians,
+        pendingServices,
+        totalRevenue: revenue[0]?.total || 0,
+        byStatus,
+        usersByRole: [
+            { label: 'Customers', value: totalCustomers },
+            { label: 'Technicians', value: totalTechnicians },
+            { label: 'Admins', value: totalAdmins },
+        ],
+        revenueByMonth,
+    });
+});
