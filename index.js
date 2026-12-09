@@ -285,3 +285,66 @@ const countByStatus = async (query) => {
     });
     return result;
 };
+
+app.get('/api/services', async (req, res) => {
+    const query = { approvalStatus: 'approved', isAvailable: true };
+
+    const search = cleanText(req.query.search);
+    if (search) {
+        const pattern = { $regex: escapeRegex(search), $options: 'i' };
+        query.$or = [{ title: pattern }, { category: pattern }];
+    }
+    if (CATEGORIES.includes(req.query.category)) {
+        query.category = req.query.category;
+    }
+    if (SERVICE_MODES.includes(req.query.serviceMode)) {
+        query.serviceMode = req.query.serviceMode;
+    }
+
+    const sortOptions = {
+        'price-asc': { basePrice: 1, createdAt: -1 },
+        'price-desc': { basePrice: -1, createdAt: -1 },
+        newest: { createdAt: -1 },
+    };
+    const sort = sortOptions[req.query.sort] || sortOptions.newest;
+
+    const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 12, 1), 48);
+    const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
+
+    const total = await services.countDocuments(query);
+    const totalPages = Math.max(Math.ceil(total / limit), 1);
+    const result = await services
+        .find(query)
+        .sort(sort)
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .toArray();
+
+    res.send({ services: result, total, page, limit, totalPages });
+});
+
+app.get('/api/services/my', verifyToken, verifyTechnician, async (req, res) => {
+    const result = await services
+        .find({ technicianEmail: req.user.email })
+        .sort({ createdAt: -1 })
+        .toArray();
+    res.send(result);
+});
+
+app.get('/api/services/:id', async (req, res) => {
+    const id = req.params.id;
+    if (!isValidId(id)) {
+        res.status(404).send({ message: 'Service not found' });
+        return;
+    }
+    const service = await services.findOne({ _id: new ObjectId(id), approvalStatus: 'approved', isAvailable: true });
+    if (!service) {
+        res.status(404).send({ message: 'Service not found' });
+        return;
+    }
+    const technician = await users.findOne(
+        { email: service.technicianEmail },
+        { projection: { name: 1, image: 1, area: 1, bio: 1, email: 1 } }
+    );
+    res.send({ ...service, technician });
+});
