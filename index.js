@@ -495,3 +495,20 @@ app.post('/api/bookings', verifyToken, verifyCustomer, async (req, res) => {
     const result = await bookings.insertOne(booking);
     res.status(201).send(result);
 });
+
+app.get('/api/bookings/my', verifyToken, verifyCustomer, async (req, res) => {
+    const result = await bookings
+        .find({ customerEmail: req.user.email })
+        .sort({ createdAt: -1 })
+        .toArray();
+    res.send(result);
+});
+
+app.get('/api/bookings/technician', verifyToken, verifyTechnician, async (req, res) => {
+    const query = { technicianEmail: req.user.email };
+    if (req.query.status) {
+        query.status = req.query.status;
+    }
+    const result = await bookings.find(query).sort({ createdAt: -1 }).toArray();
+    res.send(result);
+});
