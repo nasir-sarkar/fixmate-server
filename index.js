@@ -584,3 +584,90 @@ app.patch('/api/bookings/:id/status', verifyToken, verifyTechnician, async (req,
     );
     res.send(result);
 });
+
+app.post('/api/payments/create-checkout-session', verifyToken, verifyCustomer, async (req, res) => {
+    const { bookingId } = req.body;
+    if (!isValidId(bookingId)) {
+        res.status(400).send({ message: 'Invalid booking' });
+        return;
+    }
+    const booking = await bookings.findOne({ _id: new ObjectId(bookingId) });
+    if (!booking) {
+        res.status(404).send({ message: 'Booking not found' });
+        return;
+    }
+    if (booking.customerEmail !== req.user.email) {
+        res.status(403).send({ message: 'Forbidden' });
+        return;
+    }
+    if (booking.status !== 'completed' || booking.paymentStatus !== 'unpaid') {
+        res.status(400).send({ message: 'Only a completed and unpaid booking can be paid' });
+        return;
+    }
+
+    const session = await stripe.checkout.sessions.create({
+        mode: 'payment',
+        customer_email: req.user.email,
+        line_items: [
+            {
+                price_data: {
+                    currency: 'usd',
+                    product_data: {
+                        name: booking.serviceTitle,
+                        description: `Repair by ${booking.technicianName}`,
+                    },
+                    unit_amount: Math.round(booking.finalAmount * 100),
+                },
+                quantity: 1,
+            },
+        ],
+        metadata: {
+            bookingId: String(booking._id),
+            customerEmail: req.user.email,
+        },
+        success_url: `${primaryClientUrl}/payment/success?session_id={CHECKOUT_SESSION_ID}`,
+        cancel_url: `${primaryClientUrl}/payment/cancel`,
+    });
+
+    res.send({ url: session.url });
+});
+
+app.get('/api/payments/verify', verifyToken, verifyCustomer, async (req, res) => {
+    const sessionId = cleanText(req.query.session_id);
+    if (!sessionId) {
+        res.status(400).send({ success: false, message: 'Session ID is required' });
+        return;
+    }
+
+    let session;
+    try {
+        session = await stripe.checkout.sessions.retrieve(sessionId);
+    } catch (err) {
+        res.status(404).send({ success: false, message: 'Payment session not found' });
+        return;
+    }
+
+    if (session.metadata?.customerEmail !== req.user.email) {
+        res.status(403).send({ message: 'Forbidden' });
+        return;
+    }
+    if (session.status !== 'complete' || session.payment_status !== 'paid') {
+        res.status(400).send({ success: false, message: 'Payment is not completed' });
+        return;
+    }
+
+    const { payment } = await savePayment(session);
+    if (!payment) {
+        res.status(400).send({ success: false, message: 'Payment verification failed' });
+        return;
+    }
+    res.send({ success: true, payment });
+});
+
+app.get('/api/payments/my', verifyToken, verifyCustomer, async (req, res) => {
+    const result = await payments
+        .find({ customerEmail: req.user.email })
+        .sort({ paidAt: -1 })
+        .toArray();
+    res.send(result);
+});
