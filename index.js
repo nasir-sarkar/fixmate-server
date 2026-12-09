@@ -171,3 +171,117 @@ app.post('/api/payments/webhook', express.raw({ type: 'application/json' }), asy
 
     res.send({ received: true });
 });
+
+app.use(express.json());
+
+const verifyToken = async (req, res, next) => {
+    const authHeader = req.headers.authorization;
+    if (!authHeader) {
+        res.status(401).send({ message: 'Unauthorized' });
+        return;
+    }
+    const token = authHeader.split(' ')[1];
+    if (!token) {
+        res.status(401).send({ message: 'Unauthorized' });
+        return;
+    }
+
+    let userId;
+    try {
+        const { payload } = await jwtVerify(token, jwks);
+        userId = String(payload.sub);
+    } catch (err) {
+        res.status(401).send({ message: 'Unauthorized' });
+        return;
+    }
+
+    if (!isValidId(userId)) {
+        res.status(401).send({ message: 'Unauthorized' });
+        return;
+    }
+
+    const user = await users.findOne({ _id: new ObjectId(userId) });
+    if (!user) {
+        res.status(401).send({ message: 'Unauthorized' });
+        return;
+    }
+
+    req.user = user;
+    next();
+};
+
+const verifyCustomer = async (req, res, next) => {
+    if (req.user.role !== 'customer') {
+        res.status(403).send({ message: 'Forbidden' });
+        return;
+    }
+    next();
+};
+
+const verifyTechnician = async (req, res, next) => {
+    if (req.user.role !== 'technician') {
+        res.status(403).send({ message: 'Forbidden' });
+        return;
+    }
+    next();
+};
+
+const verifyAdmin = async (req, res, next) => {
+    if (req.user.role !== 'admin') {
+        res.status(403).send({ message: 'Forbidden' });
+        return;
+    }
+    next();
+};
+
+const validateServiceInput = (body) => {
+    const title = cleanText(body.title);
+    const category = cleanText(body.category);
+    const description = cleanText(body.description);
+    const image = cleanText(body.image);
+    const basePrice = Number(body.basePrice);
+    const estimatedDuration = cleanText(body.estimatedDuration);
+    const serviceMode = cleanText(body.serviceMode);
+    const serviceArea = cleanText(body.serviceArea);
+
+    if (title.length < 3) {
+        return { error: 'Title must be at least 3 characters' };
+    }
+    if (!CATEGORIES.includes(category)) {
+        return { error: 'Please choose a valid category' };
+    }
+    if (description.length < 10) {
+        return { error: 'Description must be at least 10 characters' };
+    }
+    if (!image) {
+        return { error: 'Service image is required' };
+    }
+    if (!Number.isFinite(basePrice) || basePrice <= 0) {
+        return { error: 'Base price must be a positive number' };
+    }
+    if (!estimatedDuration) {
+        return { error: 'Estimated duration is required' };
+    }
+    if (!SERVICE_MODES.includes(serviceMode)) {
+        return { error: 'Please choose a valid service mode' };
+    }
+    if (!serviceArea) {
+        return { error: 'Service area is required' };
+    }
+
+    return {
+        data: { title, category, description, image, basePrice, estimatedDuration, serviceMode, serviceArea },
+    };
+};
+
+const countByStatus = async (query) => {
+    const rows = await bookings.aggregate([
+        { $match: query },
+        { $group: { _id: '$status', count: { $sum: 1 } } },
+    ]).toArray();
+    const result = { requested: 0, accepted: 0, 'in-progress': 0, completed: 0, rejected: 0, cancelled: 0 };
+    rows.forEach((row) => {
+        result[row._id] = row.count;
+    });
+    return result;
+};
