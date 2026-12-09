@@ -149,3 +149,25 @@ const savePayment = async (session) => {
 
     return { saved: true, payment };
 };
+
+app.get('/', (req, res) => {
+    res.send('fixmate is running');
+});
+
+app.post('/api/payments/webhook', express.raw({ type: 'application/json' }), async (req, res) => {
+    const signature = req.headers['stripe-signature'];
+    let event;
+
+    try {
+        event = stripe.webhooks.constructEvent(req.body, signature, process.env.STRIPE_WEBHOOK_SECRET);
+    } catch (err) {
+        res.status(400).send({ message: `Webhook error: ${err.message}` });
+        return;
+    }
+
+    if (event.type === 'checkout.session.completed' || event.type === 'checkout.session.async_payment_succeeded') {
+        await savePayment(event.data.object);
+    }
+
+    res.send({ received: true });
+});
