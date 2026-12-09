@@ -422,3 +422,76 @@ app.delete('/api/services/:id', verifyToken, verifyTechnician, async (req, res) 
     const result = await services.deleteOne({ _id: service._id });
     res.send(result);
 });
+
+app.post('/api/bookings', verifyToken, verifyCustomer, async (req, res) => {
+    const { serviceId } = req.body;
+    const customerPhone = cleanText(req.body.customerPhone);
+    const address = cleanText(req.body.address);
+    const problemDescription = cleanText(req.body.problemDescription);
+    const preferredDate = new Date(req.body.preferredDate);
+
+    if (!isValidId(serviceId)) {
+        res.status(400).send({ message: 'Invalid service' });
+        return;
+    }
+    if (customerPhone.length < 6) {
+        res.status(400).send({ message: 'A valid phone number is required' });
+        return;
+    }
+    if (address.length < 5) {
+        res.status(400).send({ message: 'Address is required' });
+        return;
+    }
+    if (Number.isNaN(preferredDate.getTime()) || preferredDate < startOfToday()) {
+        res.status(400).send({ message: 'Preferred date must be today or a future date' });
+        return;
+    }
+    if (problemDescription.length < 20) {
+        res.status(400).send({ message: 'Problem description must be at least 20 characters' });
+        return;
+    }
+
+    const service = await services.findOne({ _id: new ObjectId(serviceId), approvalStatus: 'approved', isAvailable: true });
+    if (!service) {
+        res.status(404).send({ message: 'Service not found' });
+        return;
+    }
+    if (service.technicianEmail === req.user.email) {
+        res.status(403).send({ message: 'You cannot request your own service' });
+        return;
+    }
+
+    const activeBooking = await bookings.findOne({
+        serviceId,
+        customerEmail: req.user.email,
+        status: { $in: ACTIVE_STATUSES },
+    });
+    if (activeBooking) {
+        res.status(409).send({ message: 'You already have an active request for this service' });
+        return;
+    }
+
+    const now = new Date();
+    const booking = {
+        serviceId,
+        serviceTitle: service.title,
+        serviceImage: service.image,
+        category: service.category,
+        basePrice: service.basePrice,
+        technicianName: service.technicianName,
+        technicianEmail: service.technicianEmail,
+        customerName: req.user.name,
+        customerEmail: req.user.email,
+        customerPhone,
+        address,
+        preferredDate,
+        problemDescription,
+        status: 'requested',
+        finalAmount: service.basePrice,
+        paymentStatus: 'unpaid',
+        statusHistory: [{ status: 'requested', changedAt: now }],
+        createdAt: now,
+    };
+    const result = await bookings.insertOne(booking);
+    res.status(201).send(result);
+});
