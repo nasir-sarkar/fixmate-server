@@ -512,3 +512,75 @@ app.get('/api/bookings/technician', verifyToken, verifyTechnician, async (req, r
     const result = await bookings.find(query).sort({ createdAt: -1 }).toArray();
     res.send(result);
 });
+
+app.patch('/api/bookings/:id/cancel', verifyToken, verifyCustomer, async (req, res) => {
+    const id = req.params.id;
+    if (!isValidId(id)) {
+        res.status(404).send({ message: 'Booking not found' });
+        return;
+    }
+    const booking = await bookings.findOne({ _id: new ObjectId(id) });
+    if (!booking) {
+        res.status(404).send({ message: 'Booking not found' });
+        return;
+    }
+    if (booking.customerEmail !== req.user.email) {
+        res.status(403).send({ message: 'Forbidden' });
+        return;
+    }
+    if (booking.status !== 'requested') {
+        res.status(400).send({ message: 'Only a requested booking can be cancelled' });
+        return;
+    }
+    const result = await bookings.updateOne(
+        { _id: booking._id, status: 'requested' },
+        {
+            $set: { status: 'cancelled' },
+            $push: { statusHistory: { status: 'cancelled', changedAt: new Date() } },
+        }
+    );
+    res.send(result);
+});
+
+app.patch('/api/bookings/:id/status', verifyToken, verifyTechnician, async (req, res) => {
+    const id = req.params.id;
+    const nextStatus = req.body.status;
+    if (!isValidId(id)) {
+        res.status(404).send({ message: 'Booking not found' });
+        return;
+    }
+    const booking = await bookings.findOne({ _id: new ObjectId(id) });
+    if (!booking) {
+        res.status(404).send({ message: 'Booking not found' });
+        return;
+    }
+    if (booking.technicianEmail !== req.user.email) {
+        res.status(403).send({ message: 'Forbidden' });
+        return;
+    }
+
+    const allowed = STATUS_TRANSITIONS[booking.status] || [];
+    if (!allowed.includes(nextStatus)) {
+        res.status(400).send({ message: `Cannot change status from ${booking.status} to ${nextStatus}` });
+        return;
+    }
+
+    const updates = { status: nextStatus };
+    if (nextStatus === 'completed') {
+        const finalAmount = Number(req.body.finalAmount);
+        if (!Number.isFinite(finalAmount) || finalAmount <= 0) {
+            res.status(400).send({ message: 'Final amount must be a number greater than 0' });
+            return;
+        }
+        updates.finalAmount = finalAmount;
+    }
+
+    const result = await bookings.updateOne(
+        { _id: booking._id, status: booking.status },
+        {
+            $set: updates,
+            $push: { statusHistory: { status: nextStatus, changedAt: new Date() } },
+        }
+    );
+    res.send(result);
+});
