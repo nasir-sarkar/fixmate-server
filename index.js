@@ -348,3 +348,77 @@ app.get('/api/services/:id', async (req, res) => {
     );
     res.send({ ...service, technician });
 });
+
+app.post('/api/services', verifyToken, verifyTechnician, async (req, res) => {
+    const { error, data } = validateServiceInput(req.body);
+    if (error) {
+        res.status(400).send({ message: error });
+        return;
+    }
+    const service = {
+        ...data,
+        technicianName: req.user.name,
+        technicianEmail: req.user.email,
+        approvalStatus: 'pending',
+        isAvailable: true,
+        createdAt: new Date(),
+    };
+    const result = await services.insertOne(service);
+    res.status(201).send(result);
+});
+
+app.patch('/api/services/:id', verifyToken, verifyTechnician, async (req, res) => {
+    const id = req.params.id;
+    if (!isValidId(id)) {
+        res.status(404).send({ message: 'Service not found' });
+        return;
+    }
+    const service = await services.findOne({ _id: new ObjectId(id) });
+    if (!service) {
+        res.status(404).send({ message: 'Service not found' });
+        return;
+    }
+    if (service.technicianEmail !== req.user.email) {
+        res.status(403).send({ message: 'Forbidden' });
+        return;
+    }
+
+    if (typeof req.body.isAvailable === 'boolean' && Object.keys(req.body).length === 1) {
+        const result = await services.updateOne(
+            { _id: service._id },
+            { $set: { isAvailable: req.body.isAvailable } }
+        );
+        res.send(result);
+        return;
+    }
+
+    const { error, data } = validateServiceInput(req.body);
+    if (error) {
+        res.status(400).send({ message: error });
+        return;
+    }
+    const result = await services.updateOne(
+        { _id: service._id },
+        { $set: { ...data, approvalStatus: 'pending' } }
+    );
+    res.send(result);
+});
+
+app.delete('/api/services/:id', verifyToken, verifyTechnician, async (req, res) => {
+    const id = req.params.id;
+    if (!isValidId(id)) {
+        res.status(404).send({ message: 'Service not found' });
+        return;
+    }
+    const service = await services.findOne({ _id: new ObjectId(id) });
+    if (!service) {
+        res.status(404).send({ message: 'Service not found' });
+        return;
+    }
+    if (service.technicianEmail !== req.user.email) {
+        res.status(403).send({ message: 'Forbidden' });
+        return;
+    }
+    const result = await services.deleteOne({ _id: service._id });
+    res.send(result);
+});
