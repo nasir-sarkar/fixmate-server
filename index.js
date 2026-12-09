@@ -848,3 +848,14 @@ app.get('/api/stats/admin', verifyToken, verifyAdmin, async (req, res) => {
         revenueByMonth,
     });
 });
+
+app.use((err, req, res, next) => {
+    console.error(err);
+    res.status(500).send({ message: 'Internal server error' });
+});
+
+app.listen(port, () => {
+    console.log(`fixmate is running on port ${port}`);
+});
+
+export default app;
