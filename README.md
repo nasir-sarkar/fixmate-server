@@ -15,15 +15,26 @@ FixMate fixes both problems. Every job has a clear, trackable status, and the cu
 
 https://fixmate-nasir.vercel.app/
 
-- Client Repository: https://github.com/nasir-sarkar/fixmate-client
-- Server Repository: https://github.com/nasir-sarkar/fixmate-server
+## GitHub Repositories
+
+| Repository | Link |
+| ---------- | ---- |
+| Client     | https://github.com/nasir-sarkar/fixmate-client |
+| Server     | https://github.com/nasir-sarkar/fixmate-server |
 
 ## Admin Credentials
 
-| Field    | Value               |
-| -------- | ------------------- |
-| Email    | `admin@fixmate.com` |
-| Password | `Admin@123`         |
+| Field          | Value               |
+| -------------- | ------------------- |
+| Admin Email    | `admin@fixmate.com` |
+| Admin Password | `Admin@123`         |
+
+## Test Accounts
+
+| Role       | Email                 | Password       |
+| ---------- | --------------------- | -------------- |
+| Technician | `tanvir@fixmate.com`  | `Tech@1234`    |
+| Customer   | `arif@fixmate.com`    | `Customer@123` |
 
 ## Key Features
 
@@ -74,11 +85,6 @@ https://fixmate-nasir.vercel.app/
 - Transactions table with total revenue.
 
 ### Job Status Pipeline (Enforced on the Server)
-```
-requested -> accepted -> in-progress -> completed -> paid
-requested -> rejected   (technician)
-requested -> cancelled  (customer)
-```
 - Only the technician who owns a job can update its status, and only one step forward at a time.
 - Completing a job requires a final amount greater than 0.
 - Every status change is stored in the booking's `statusHistory`.
