@@ -671,3 +671,86 @@ app.get('/api/payments/my', verifyToken, verifyCustomer, async (req, res) => {
         .toArray();
     res.send(result);
 });
+
+app.patch('/api/users/profile', verifyToken, async (req, res) => {
+    const name = cleanText(req.body.name);
+    if (name.length < 2) {
+        res.status(400).send({ message: 'Name must be at least 2 characters' });
+        return;
+    }
+    const updates = {
+        name,
+        phone: cleanText(req.body.phone),
+        area: cleanText(req.body.area),
+        bio: cleanText(req.body.bio),
+        updatedAt: new Date(),
+    };
+    if (typeof req.body.image === 'string' && req.body.image.trim()) {
+        updates.image = req.body.image.trim();
+    }
+    const result = await users.updateOne({ _id: req.user._id }, { $set: updates });
+    res.send(result);
+});
+
+app.get('/api/admin/users', verifyToken, verifyAdmin, async (req, res) => {
+    const result = await users.find({}).sort({ createdAt: -1 }).toArray();
+    res.send(result);
+});
+
+app.patch('/api/admin/users/:id/role', verifyToken, verifyAdmin, async (req, res) => {
+    const id = req.params.id;
+    const role = req.body.role;
+    if (!isValidId(id)) {
+        res.status(404).send({ message: 'User not found' });
+        return;
+    }
+    if (!ASSIGNABLE_ROLES.includes(role)) {
+        res.status(400).send({ message: 'Invalid role' });
+        return;
+    }
+    if (String(req.user._id) === id) {
+        res.status(400).send({ message: 'You cannot change your own role' });
+        return;
+    }
+    const result = await users.updateOne({ _id: new ObjectId(id) }, { $set: { role } });
+    res.send(result);
+});
+
+app.get('/api/admin/services', verifyToken, verifyAdmin, async (req, res) => {
+    const query = {};
+    if (['pending', 'approved', 'rejected'].includes(req.query.approvalStatus)) {
+        query.approvalStatus = req.query.approvalStatus;
+    }
+    const result = await services.find(query).sort({ createdAt: -1 }).toArray();
+    res.send(result);
+});
+
+app.patch('/api/admin/services/:id/approval', verifyToken, verifyAdmin, async (req, res) => {
+    const id = req.params.id;
+    const approvalStatus = req.body.approvalStatus;
+    if (!isValidId(id)) {
+        res.status(404).send({ message: 'Service not found' });
+        return;
+    }
+    if (!['approved', 'rejected'].includes(approvalStatus)) {
+        res.status(400).send({ message: 'Invalid approval status' });
+        return;
+    }
+    const result = await services.updateOne({ _id: new ObjectId(id) }, { $set: { approvalStatus } });
+    res.send(result);
+});
+
+app.get('/api/admin/bookings', verifyToken, verifyAdmin, async (req, res) => {
+    const query = {};
+    if (req.query.status) {
+        query.status = req.query.status;
+    }
+    const result = await bookings.find(query).sort({ createdAt: -1 }).toArray();
+    res.send(result);
+});
+
+app.get('/api/admin/payments', verifyToken, verifyAdmin, async (req, res) => {
+    const result = await payments.find({}).sort({ paidAt: -1 }).toArray();
+    const totalRevenue = result.reduce((sum, payment) => sum + payment.amount, 0);
+    res.send({ payments: result, totalRevenue });
+});
